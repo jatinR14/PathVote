@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["auth", "public"]
+}
+
+// ================================================================
+// Minimal reference to Supabase's internal auth.users table.
+// Only kept because public.users has a foreign key to it.
+// @@ignore tells Prisma Migrate to never touch this table —
+// Supabase Auth owns it entirely, we only read the relation.
+// ================================================================
+model auth_users {
+  id    String        @id @db.Uuid
+  users public_users?
+
+  @@map("users")
+  @@schema("auth")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model public_users {
+  id         String     @id @db.Uuid
+  full_name  String
+  email      String     @unique
+  phone      String?
+  role       String     @default("organizer")
+  created_at DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at DateTime   @default(now()) @db.Timestamptz(6)
+  trips      trips[]
+  users      auth_users @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("users")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model trips {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizer_id       String               @db.Uuid
+  title              String
+  description        String?
+  destination_type   String?
+  start_date         DateTime?            @db.Date
+  end_date           DateTime?            @db.Date
+  invite_code        String               @unique
+  status             String               @default("Draft")
+  created_at         DateTime?            @default(now()) @db.Timestamptz(6)
+  ai_recommendations ai_recommendations[]
+  participants       participants[]
+  trip_results       trip_results?
+  users              public_users         @relation(fields: [organizer_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  votes              votes[]
+
+  @@index([organizer_id], map: "idx_trip_organizer")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model participants {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trip_id          String            @db.Uuid
+  name             String
+  phone_number     String
+  email            String?
+  invite_status    String?           @default("Pending")
+  joined_at        DateTime?         @default(now()) @db.Timestamptz(6)
+  trips            trips             @relation(fields: [trip_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sms_logs         sms_logs[]
+  survey_responses survey_responses?
+  votes            votes[]
+
+  @@index([trip_id], map: "idx_participant_trip")
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model survey_responses {
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  participant_id        String       @unique @db.Uuid
+  budget_min            Int?
+  budget_max            Int?
+  travel_start          DateTime?    @db.Date
+  travel_end            DateTime?    @db.Date
+  preferred_climate     String?
+  travel_style          String?
+  liked_destinations    String[]
+  disliked_destinations String[]
+  preferred_activities  String[]
+  accommodation         String?
+  transport             String?
+  food_preference       String?
+  additional_notes      String?
+  raw_sms               String?
+  submitted_at          DateTime?    @default(now()) @db.Timestamptz(6)
+  participants          participants @relation(fields: [participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model sms_logs {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  participant_id String       @db.Uuid
+  direction      String
+  message        String
+  status         String?
+  twilio_sid     String?
+  sent_at        DateTime?    @default(now()) @db.Timestamptz(6)
+  participants   participants @relation(fields: [participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model ai_recommendations {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trip_id          String          @db.Uuid
+  destination_name String
+  state_country    String?
+  score            Decimal?        @db.Decimal(5, 2)
+  reason           String?
+  estimated_budget Int?
+  best_time        String?
+  image_url        String?
+  rank             Int?
+  created_at       DateTime?       @default(now()) @db.Timestamptz(6)
+  trips            trips           @relation(fields: [trip_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  trip_results     trip_results[]
+  vote_rankings    vote_rankings[]
+
+  @@index([trip_id], map: "idx_ai_trip")
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model votes {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  participant_id String          @db.Uuid
+  trip_id        String          @db.Uuid
+  submitted_at   DateTime?       @default(now()) @db.Timestamptz(6)
+  vote_rankings  vote_rankings[]
+  participants   participants    @relation(fields: [participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  trips          trips           @relation(fields: [trip_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([participant_id, trip_id], map: "unique_vote")
+  @@index([participant_id], map: "idx_vote_participant")
+  @@index([trip_id], map: "idx_vote_trip")
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model vote_rankings {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  vote_id            String             @db.Uuid
+  recommendation_id  String             @db.Uuid
+  rank               Int
+  ai_recommendations ai_recommendations @relation(fields: [recommendation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  votes              votes              @relation(fields: [vote_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model trip_results {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trip_id             String              @unique @db.Uuid
+  winning_destination String?             @db.Uuid
+  total_rounds        Int?
+  finalized_at        DateTime?           @default(now()) @db.Timestamptz(6)
+  trips               trips               @relation(fields: [trip_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ai_recommendations  ai_recommendations? @relation(fields: [winning_destination], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("public")
+}
